@@ -4,52 +4,59 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 
-/**
- * This class handles a single client connection in its own thread.
- * It implements Runnable, which means its 'run' method will be executed
- * by a new thread.
- */
 public class ClientHandler implements Runnable {
 
     private Socket clientSocket;
-    private Server server; // A reference back to the main server
-    private PrintWriter out; // Used to send messages to the client
-    private BufferedReader in; // Used to read messages from the client
+    private Server server;
+    private PrintWriter out;
+    private BufferedReader in;
 
-    private char playerMark; // 'X' or 'O'
+    private String playerName;
+    private GameSession currentGame = null;
+    private char playerMark; // 'X' or 'O' in a game
+    private boolean isConnected;
 
-    /**
-     * Constructor.
-     * @param socket The client's socket connection.
-     * @param server The main server instance.
-     * @param playerMark The mark assigned to this client ('X' or 'O').
-     */
-    public ClientHandler(Socket socket, Server server, char playerMark) {
+    public ClientHandler(Socket socket, Server server) {
         this.clientSocket = socket;
         this.server = server;
-        this.playerMark = playerMark;
+        this.isConnected = true;
     }
 
     @Override
     public void run() {
         try {
-            // 1. Set up the input and output streams for communication
             out = new PrintWriter(clientSocket.getOutputStream(), true);
             in = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
 
+            // Step 1: Login
+            while(true) {
+                out.println("MESSAGE Welcome! Please enter your name:");
+                String name = in.readLine();
+                if (name == null || name.trim().isEmpty() || name.contains(" ")) {
+                    out.println("MESSAGE Invalid name. No spaces or blank names. Try again.");
+                    continue;
+                }
+                if (server.joinLobby(name.trim(), this)) {
+                    this.playerName = name.trim();
+                    out.println("MESSAGE Welcome to the lobby, " + playerName + "!");
+                    out.println("MESSAGE Commands: GAMES, LIST, CHALLENGE <name> <game>, ACCEPT <name>");
+                    break;
+                } else {
+                    out.println("MESSAGE Name '" + name.trim() + "' is taken or invalid. Please try again.");
+                }
+            }
+
+            // Step 2: Main Message Loop
             String inputLine;
-            // 2. The main listener loop:
-            //    Keep reading messages from the client as long as the connection is open.
-            while ((inputLine = in.readLine()) != null) {
-                // 3. Pass the received message to the main server to handle
+            while (isConnected && (inputLine = in.readLine()) != null) {
                 server.handleMessage(inputLine, this);
             }
 
         } catch (IOException e) {
-            // This usually happens when a client disconnects.
-            System.out.println("Client " + playerMark + " disconnected: " + clientSocket.getInetAddress());
+            System.out.println("Client " + (playerName != null ? playerName : "") + " disconnected.");
         } finally {
-            // 4. Cleanup: Close the streams and socket when the client disconnects.
+            isConnected = false;
+            server.clientDisconnect(this);
             try {
                 if (in != null) in.close();
                 if (out != null) out.close();
@@ -57,25 +64,28 @@ public class ClientHandler implements Runnable {
             } catch (IOException e) {
                 e.printStackTrace();
             }
-            // Optional: We should also remove this client from the server's list.
         }
     }
 
-    /**
-     * Sends a message to this specific client.
-     * @param message The message to send.
-     */
+    // --- Public Methods ---
     public void sendMessage(String message) {
         if (out != null) {
             out.println(message);
         }
     }
 
-    /**
-     * Gets the player mark for this client.
-     * @return 'X' or 'O'
-     */
-    public char getPlayerMark() {
-        return playerMark;
+    public String getPlayerName() { return playerName; }
+    public GameSession getCurrentGame() { return currentGame; }
+    public char getPlayerMark() { return playerMark; }
+    public Server getServer() { return server; }
+    public boolean isConnected() { return isConnected; }
+
+    public void setCurrentGame(GameSession game, char mark) {
+        this.currentGame = game;
+        this.playerMark = mark;
+        // Reset player mark if they are returning to lobby
+        if (game == null) {
+            this.playerMark = ' ';
+        }
     }
 }

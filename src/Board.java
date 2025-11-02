@@ -43,6 +43,7 @@ public class Board {
     }
 
     /**
+     * --- THIS IS THE NEW METHOD ---
      * Allows other classes to read the grid (e.g., for win checking).
      * @return The 2D char array representing the board.
      */
